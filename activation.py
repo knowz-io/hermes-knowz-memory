@@ -14,12 +14,31 @@ ACTIVE = {
 BUILTIN = ("", "builtin", "built-in", "none", "default")
 
 
-def _patch(store, version, values):
-    store.patch_keys(
-        set_keys={f"memory.{key}": value for key, value in values.items()},
-        unset_keys=[f"memory.{key}" for key in ACTIVE if key not in values],
-        expected_version=version,
-    )
+def _settings():
+    config = load_config_readonly()
+    memory = config.get("memory", {})
+    disabled = config.get("agent", {}).get("disabled_toolsets") or []
+    return ({k: memory.get(k) for k in (*ACTIVE, "write_approval")}, tuple(disabled))
+
+
+def _patch(store, snapshot, values):
+    # A new Hermes profile can initialize unrelated defaults during the probe.
+    # Recheck the settings we depend on and use Hermes's atomic version guard
+    # for the shorter interval between the final read and the write.
+    for attempt in range(3):
+        version = store.cas_version()
+        if _settings() != snapshot:
+            raise RuntimeError("Memory settings changed. Review them and retry.")
+        try:
+            store.patch_keys(
+                set_keys={f"memory.{key}": value for key, value in values.items()},
+                unset_keys=[f"memory.{key}" for key in ACTIVE if key not in values],
+                expected_version=version,
+            )
+            return
+        except RuntimeError as exc:
+            if getattr(exc, "code", None) != "config_version_conflict" or attempt == 2:
+                raise
 
 
 def activate(home):
@@ -28,16 +47,13 @@ def activate(home):
     if Path(home).resolve() != get_hermes_home().resolve():
         raise SystemExit("Profile changed. Run setup again.")
     store = ConfigStore.active()
-    version = store.cas_version()
-    config = load_config_readonly()
-    current = config.get("memory", {})
+    snapshot = _settings()
+    current, disabled = snapshot
     if current.get("write_approval", False) is not False:
         raise SystemExit(
             "Native approval is required. Knowz cannot stage writes for approval."
         )
-    if {"memory", "*", "all"}.intersection(
-        config.get("agent", {}).get("disabled_toolsets") or []
-    ):
+    if {"memory", "*", "all"}.intersection(disabled):
         raise SystemExit("The memory toolset is disabled. Enable it before setup.")
     saved = Path(home) / "knowz-memory" / "previous.json"
     if saved.parent.is_symlink() or saved.is_symlink():
@@ -59,7 +75,7 @@ def activate(home):
             current.get(k) is False for k in ("memory_enabled", "user_profile_enabled")
         ) and _valid(json.loads(saved.read_text(encoding="utf-8"))):
             check(None)
-            _patch(store, version, ACTIVE)
+            _patch(store, snapshot, ACTIVE)
             print(
                 "Knowz reactivated. Run hermes knowz-memory restore to recover previous settings."
             )
@@ -85,13 +101,9 @@ def activate(home):
             "A previous setup backup exists. Resolve it before switching."
         ) from None
     try:
-        _patch(store, version, ACTIVE)
+        _patch(store, snapshot, ACTIVE)
     except Exception:
-        if (
-            store.cas_version() == version
-            or load_config_readonly().get("memory", {}).get("provider")
-            != ACTIVE["provider"]
-        ):
+        if _settings()[0] != {**current, **ACTIVE}:
             saved.unlink()
         raise
     print("Knowz Memory active. Native stores disabled, original files retained.")
@@ -111,8 +123,8 @@ def _valid(previous):
 
 def restore(args):
     store = ConfigStore.active()
-    version = store.cas_version()
-    current = load_config_readonly().get("memory", {})
+    snapshot = _settings()
+    current, _ = snapshot
     if current.get("provider") != ACTIVE["provider"]:
         raise SystemExit("The selected provider changed. No settings changed.")
     saved = get_hermes_home() / "knowz-memory" / "previous.json"
@@ -123,7 +135,7 @@ def restore(args):
     previous = json.loads(saved.read_text(encoding="utf-8"))
     if not _valid(previous):
         raise SystemExit("Invalid backup. No settings changed.")
-    _patch(store, version, previous)
+    _patch(store, snapshot, previous)
     saved.unlink()
     print(
         "Restored prior memory settings. Knowz notes remain on disk. Start a new session."
