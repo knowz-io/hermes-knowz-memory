@@ -6,7 +6,7 @@ Give Hermes a local notebook it can search across conversations. Save a preferen
 
 ## Install
 
-Use Hermes Agent 1.0.6 or later on macOS or Linux, Git, and the [standalone Knowz CLI](https://github.com/knowz-io/knowz-cli/releases/tag/v0.5.17) on the Hermes process's PATH. Check `knowz --version`. The plugin uses the SQLite and indexing libraries shipped with that CLI. Wrappers and npm installations with a different layout may be incompatible.
+Use Hermes Agent 1.0.6 or later on macOS or Linux, Git, and the [standalone Knowz CLI](https://github.com/knowz-io/knowz-cli/releases/tag/v0.5.19) on the Hermes process's PATH. Check `knowz --version`. The plugin uses the SQLite and indexing libraries shipped with that CLI. Wrappers and npm installations with a different layout may be incompatible.
 
 Check the target profile with `hermes config path`. With a built-in memory profile, run
 
@@ -18,6 +18,12 @@ hermes memory setup knowz-memory
 The first command installs the plugin without selecting it. The second tests a synthetic save and recall, records the previous memory settings, selects Knowz and disables both native stores. Keep the memory toolset enabled. Run `hermes memory status` to confirm Knowz is active and the native stores are disabled.
 
 **For local-only inference**, choose a local tool-calling model in Hermes and review your fallback providers, auxiliary models and logging. Recalled text goes to the configured model. A remote model can receive it.
+
+## Update an existing installation
+
+Version 0.2.2 fixes private Desktop and interactive terminal sessions on Hermes 1.0.6. Check the profile with `hermes config path` and confirm `hermes memory status` already shows Knowz as active. For a direct Git install that tracks the default branch, run `hermes plugins update knowz-memory`. If you installed with `--ref`, use the exact upgrade command in the [release notes](https://github.com/knowz-io/hermes-knowz-memory/releases/latest). Hermes holds those installations at the selected commit until you move the pin.
+
+Restart your Hermes host when idle. Run `hermes memory status` and `hermes knowz-memory check` and test in a new chat in the interface you use. The update keeps the profile database and previous settings. No migration or uninstall is needed.
 
 ## Try it
 
@@ -34,7 +40,11 @@ Hermes chooses when to call the four tools. The provider never stores whole conv
 | `knowz_correct` | Update a note by ID if its previous text still matches. |
 | `knowz_forget` | Delete a note and its index entries after the same check. |
 
-Before a nontrivial turn, the provider returns up to four notes and preferences combined. Automatic recall requires a text match for project facts. Ask Hermes to search explicitly if you used different wording.
+### What reaches the model
+
+For a nontrivial turn, the provider adds up to four whole notes. Project facts need a text match for automatic recall. User preferences can fill the remaining slots even on unrelated questions. Reserve that category for information you want available across conversations. Explicit search can also return weak vector-only matches. Confirm the note matches your question before relying on it.
+
+Each note is one chunk, up to 1,000 characters. The plugin does not split documents or build a knowledge graph. With standalone Knowz CLI 0.5.19, hybrid retrieval combines SQLite FTS5 with 384-dimensional vectors made by hashing words and character trigrams. This offline method favors similar wording and spelling. It does not run a learned semantic embedding model.
 
 ## Bring your existing notes
 
@@ -60,7 +70,8 @@ Start a new session. Restore changes only the three memory settings saved at set
 
 ## Troubleshooting
 
-- Run `hermes knowz-memory check` for a storage and cross-session recall check using disposable test data. Restart the process hosting Hermes after an update.
+- Run `hermes knowz-memory check` for a disposable storage test that simulates CLI, Desktop and TUI recall. Restart the process hosting Hermes after an update, then test a save in the interface you use.
+- If you see “Knowz memory unavailable in this context”, stop and check the session. Only primary private local chats are supported. Hermes 1.0.6 reports GUI sessions as `desktop` and interactive terminals as `tui`. Plugin v0.2.1 omitted those platform names. Check for existing notes before retrying. Never work around a rejection by writing through the terminal or editing the database.
 - If another external provider is active, resolve that selection before setup. If you selected Knowz during installation, restore clears the Knowz selection and reinstates the native flags from setup. Hermes cannot recover a previous provider it already replaced.
 - When `memory.write_approval` is enabled, setup and writes stop. Hermes's built-in approval queue does not stage external provider writes. Keep your policy in place.
 - If your plugin isolation policy blocks provider CLI commands, keep that policy. For an emergency return to the default built-in stores, run `hermes config set memory.memory_enabled true`, `hermes config set memory.user_profile_enabled true` and `hermes config unset memory.provider`. These defaults may differ from your previous settings.

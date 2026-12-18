@@ -1,5 +1,5 @@
 name: knowz-memory
-version: "0.2.1"
+version: "0.2.2"
 requires_hermes: ">=1.0.6"
 author: Knowz
 description: "Persistent profile-scoped local memory using the installed Knowz CLI's SQLite and indexing libraries. Recalls notes into the selected model context."

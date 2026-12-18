@@ -62,16 +62,18 @@ def check(args):
         )
         if "id" not in result:
             raise SystemExit(result.get("error", "Knowz write failed"))
-        fresh = KnowzMemory()
-        fresh.initialize(
-            "recall",
-            hermes_home=home,
-            platform="cli",
-            gateway_session_key="agent:main:local:dm:local-check",
-            chat_id="local-check",
-        )
-        if text not in fresh.prefetch("When does Starfruit ship?"):
-            raise SystemExit("Knowz recall failed")
+        for platform in ("cli", "desktop", "tui"):
+            fresh = KnowzMemory()
+            fresh.initialize(
+                "recall",
+                hermes_home=home,
+                platform=platform,
+                gateway_session_key="agent:main:local:dm:local-check",
+                chat_id="local-check",
+                chat_type="dm",
+            )
+            if text not in fresh.prefetch("When does Starfruit ship?"):
+                raise SystemExit(f"Knowz recall failed for {platform}")
     print("Knowz memory check passed")
 
 
