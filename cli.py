@@ -30,7 +30,7 @@ def migrate(args):
             if not content:
                 continue
             if not safe(content):
-                status = "skipped (unsafe or over 1000 characters)"
+                status = "skipped (unsafe or over 12000 characters)"
             elif args.apply:
                 result = json.loads(
                     provider.handle_tool_call(
@@ -51,9 +51,12 @@ def check(args):
     if not provider.is_available():
         raise SystemExit(provider.unavailable_reason())
     provider.initialize("check", hermes_home=str(get_hermes_home()), platform="cli")
+    model = provider._run("probe")["encoder"]
     with tempfile.TemporaryDirectory() as home:
         provider = KnowzMemory()
         provider.initialize("save", hermes_home=home, platform="cli")
+        if model != "hash":
+            provider._run("reindex", encoder=model)
         text = "Starfruit ships Wednesday"
         result = json.loads(
             provider.handle_tool_call(
@@ -79,6 +82,9 @@ def check(args):
 
 def register_cli(subparser):
     commands = subparser.add_subparsers(required=True)
+    from .commands import register
+
+    register(commands)
     commands.add_parser(
         "restore", help="Undo native setup, keeping all data"
     ).set_defaults(func=restore)

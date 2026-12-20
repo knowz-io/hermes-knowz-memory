@@ -135,6 +135,10 @@ def restore(args):
     previous = json.loads(saved.read_text(encoding="utf-8"))
     if not _valid(previous):
         raise SystemExit("Invalid backup. No settings changed.")
+    from .cloud import pause
+
+    if (saved.parent / "memory.db").exists():
+        pause(saved.parent)
     _patch(store, snapshot, previous)
     saved.unlink()
     print(
